@@ -1,67 +1,47 @@
 #include <stdio.h>
+#include "lib/cpu.h"
+#include "lib/exec.h"
 #include "lib/instruction.h"
-#include "lib/main.h"
 
-void initialize_memory(MEM *mem) {
-    for(u32 i = 0; i < MAX_DATA; i++) {
-        mem->Data[i] = 0;
-    }
-    printf("Memory initialized: %d BYTES OK\n", MAX_DATA);
+
+// 64K RAM
+static uint8_t ram[65536];
+
+static uint8_t ram_read(void *ctx, uint16_t addr) {
+    (void)ctx;
+    return ram[addr];
 }
 
-void reboot(CPU *cpu, MEM *mem) {
-    printf("Resetting the CPU\n");
-    cpu->PC = 0xFFFC;
-    cpu->SP = 0xFF;
-
-    cpu->A = 0;
-    cpu->X = 0;
-    cpu->Y = 0;
-
-    cpu->CF = 0;
-    cpu->ZF = 0;
-    cpu->ID = 0;
-    cpu->DM = 0;
-    cpu->BC = 0;
-    cpu->OF = 0;
-    cpu->NF = 0;
-
-    initialize_memory(mem);
-
-}
-
-void debug(CPU *cpu, MEM *mem) {
-    printf("PC=0x%X ", cpu->PC);
-    printf("A=0x%X ", cpu->A);
-    printf("X=0x%X ", cpu->X);
-    printf("Y=0x%X ", cpu->Y);
-    printf("CF=0x%X ", cpu->CF);
-    printf("ZF=0x%X ", cpu->ZF);
-    printf("ID=0x%X ", cpu->ID);
-    printf("DM=0x%X ", cpu->DM);
-    printf("BC=0x%X ", cpu->BC);
-    printf("OF=0x%X ", cpu->OF);
-    printf("NF=0x%X\n", cpu->NF);
-    printf("--------\n");
+static void ram_write(void *ctx, uint16_t addr, uint8_t data) {
+    (void)ctx;
+    ram[addr] = data;
 }
 
 int main(void) {
-    CPU cpu;
-    MEM mem;
-    reboot(&cpu, &mem);
+    opcode_table_init();
 
-    debug(&cpu, &mem);
+    cpu6502_t cpu;
+    cpu_reset(&cpu, NULL, ram_read, ram_write);
 
-    LDA_IM(&cpu, &mem, 0x69);
-    debug(&cpu, &mem);
+    uint8_t prog[] = {
+        0xA9, 0x69,
+        0x85, 0x10,
+        0xA2, 0x07,
+        0x86, 0x11,
+        0xA4, 0x10,
+        0x00
+    };
 
-    LDA_IM(&cpu, &mem, 0x00);
-    debug(&cpu, &mem);
+    for(size_t i = 0; i < sizeof(prog); i++) {
+        ram[0x200 + i] = prog[i];
+    }
+    cpu.pc = 0x200;
 
-    LDA_IM(&cpu, &mem, 0xFF);
-    debug(&cpu, &mem);
+    uint32_t total_cycles= 0;
+    while(!cpu.halted) {
+        total_cycles += cpu_step(&cpu);
+    }
 
-    printf("Value is: 0x%X\n", cpu.A);
-
+    printf("PC=$%02X A=$%02X X=$%02X Y=$%02X [$10]=$%02X [$11]=$%02X cycles=%u\n", cpu.pc, cpu.a, cpu.x, cpu.y, ram[0x10], ram[0x11], total_cycles);
     return 0;
 }

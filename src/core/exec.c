@@ -1,36 +1,36 @@
+#include <string.h>
 #include "../lib/exec.h"
+#include "../lib/instruction.h"
 
-void mem_write(MEM *mem, WORD address, BYTE value) {
-    mem->Data[address] = value;
+void cpu_reset(cpu6502_t *cpu, void *bus_ctx, bus_read_fn read, bus_write_fn write) {
+    memset(cpu, 0, sizeof(*cpu));
+    cpu->bus_ctx = bus_ctx;
+    cpu->read = read;
+    cpu->write = write;
+    cpu->sp = 0xFD;
+    cpu->status = FLAG_U | FLAG_I;
 }
 
-BYTE mem_read(MEM *mem, WORD address) {
-    return mem->Data[address];
+uint32_t cpu_step(cpu6502_t *cpu) {
+    if(cpu->halted) {
+        return 0;
+    }
+
+    uint8_t opcode = cpu_fetch_byte(cpu);
+    const opcode_t *op = &opcode_table[opcode];
+
+    cpu->page_crossed = false;
+    uint8_t mmac = op->mode(cpu);
+    uint8_t imac = op->instr(cpu);
+    uint32_t cycles = op->cycles;
+    if(mmac && imac && cpu->page_crossed) {
+        cycles++;
+    }
+    return cycles;
 }
 
-BYTE fetch(CPU *cpu, MEM *mem) {
-    BYTE data = mem->Data[cpu->PC];
-    cpu->PC++;
-    return data;
-}
-
-
-void execute(CPU *cpu, MEM *mem, u32 cycles) {
-    while(cycles > 0) {
-        BYTE instruction = fetch(cpu, mem);
-        cycles--;
-        switch(instruction) {
-            case INS_LDA_IM: {
-                BYTE value = fetch(cpu,mem);
-                cpu->A = value;
-                cpu->ZF = (cpu->A == 0);
-                cpu->NF = (cpu->A & 0b10000000) > 0;
-                cycles--;
-                break;
-            }
-            default:
-                cycles = 0;
-                break;
-        }
+void cpu_run(cpu6502_t *cpu, uint32_t max_instructions) {
+    for(uint32_t i = 0; i < max_instructions && !cpu->halted; i++) {
+        cpu_step(cpu);
     }
 }
