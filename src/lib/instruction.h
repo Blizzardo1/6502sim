@@ -31,7 +31,8 @@ extern opcode_t opcode_table[256];
 void opcode_table_init(void);
 
 // Addressing Modes
-uint8_t am_IMP(cpu6502_t *cpu); /* Implied / Accumulator */
+uint8_t am_IMP(cpu6502_t *cpu); /* Implied / Accumulator  */
+uint8_t am_ACC(cpu6502_t *cpu); /* Accumulator A          */
 uint8_t am_IMM(cpu6502_t *cpu); /* Immediate    #$nn      */
 uint8_t am_ZPG(cpu6502_t *cpu); /* Zero Page    $nn       */
 uint8_t am_ZPX(cpu6502_t *cpu); /* Zero Page,X  $nn,X     */
@@ -44,9 +45,7 @@ uint8_t am_IND(cpu6502_t *cpu); /* Indirect     ($nnnn)   */
 uint8_t am_IDX(cpu6502_t *cpu); /* (Indirect,X) ($nn,X)   */
 uint8_t am_IDY(cpu6502_t *cpu); /* (Indirect),Y ($nn),Y   */
 
-/* Instructions implemented so far
- * More get added here (and to opcode_table_init) as the emulator grows.
- */
+// Load / Store
 uint8_t in_LDA(cpu6502_t *cpu);
 uint8_t in_LDX(cpu6502_t *cpu);
 uint8_t in_LDY(cpu6502_t *cpu);
