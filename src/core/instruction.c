@@ -1,5 +1,4 @@
 #include "../lib/instruction.h"
-#include "../lib/exec.h"
 
 uint8_t am_IMP(cpu6502_t *cpu) {
     (void)cpu;
@@ -124,11 +123,421 @@ uint8_t in_STY(cpu6502_t *cpu) {
     return 0;
 }
 
+
+// Transfers
+uint8_t in_TAX(cpu6502_t *cpu) {
+    cpu->x = cpu->a;
+    cpu_set_zn(cpu, cpu->x);
+    return 0;
+}
+
+uint8_t in_TAY(cpu6502_t *cpu) {
+    cpu->y = cpu->a;
+    cpu_set_zn(cpu, cpu->y);
+    return 0;
+}
+
+uint8_t in_TXA(cpu6502_t *cpu) {
+    cpu->a = cpu->x;
+    cpu_set_zn(cpu, cpu->a);
+    return 0;
+}
+
+uint8_t in_TYA(cpu6502_t *cpu) {
+    cpu->a = cpu->y;
+    cpu_set_zn(cpu, cpu->a);
+    return 0;
+}
+
+uint8_t in_TSX(cpu6502_t *cpu) {
+    cpu->x = cpu->sp;
+    cpu_set_zn(cpu, cpu->x);
+    return 0;
+}
+
+uint8_t in_TXS(cpu6502_t *cpu) {
+    cpu->sp = cpu->x;
+    return 0;
+}
+
+// Stack
+uint8_t in_PHA(cpu6502_t *cpu) {
+    cpu_push(cpu, cpu->a);
+    return 0;
+}
+
+uint8_t in_PHP(cpu6502_t *cpu) {
+    cpu_push(cpu, (uint8_t)(cpu->status | FLAG_B | FLAG_U));
+    return 0;
+}
+
+uint8_t in_PLA(cpu6502_t *cpu) {
+    cpu->a = cpu_pop(cpu);
+    cpu_set_zn(cpu, cpu->a);
+    return 0;
+}
+
+uint8_t in_PLP(cpu6502_t *cpu) {
+    cpu->status = (uint8_t)((cpu_pop(cpu) & (uint8_t)~FLAG_B) | FLAG_U);
+    return 0;
+}
+
+// Logical / arithmetic
+uint8_t in_AND(cpu6502_t *cpu) {
+    cpu->a &= cpu_read(cpu, cpu->addr_abs);
+    cpu_set_zn(cpu, cpu->a);
+    return cpu->page_crossed ? 1 : 0;
+}
+
+uint8_t in_EOR(cpu6502_t *cpu) {
+    cpu->a ^= cpu_read(cpu, cpu->addr_abs);
+    cpu_set_zn(cpu, cpu->a);
+    return cpu->page_crossed ? 1 : 0;
+}
+
+uint8_t in_ORA(cpu6502_t *cpu) {
+    cpu->a |= cpu_read(cpu, cpu->addr_abs);
+    cpu_set_zn(cpu, cpu->a);
+    return cpu->page_crossed ? 1 : 0;
+}
+
+uint8_t in_BIT(cpu6502_t *cpu) {
+    uint8_t value = cpu_read(cpu, cpu->addr_abs);
+    uint8_t result = (uint8_t)(cpu->a * value);
+    if(result == 0) {
+        cpu->status |= FLAG_Z;
+    } else {
+        cpu->status &= (uint8_t)~FLAG_Z;
+    }
+
+    if(result == 0x80) {
+        cpu->status |= (uint8_t)FLAG_N;
+    } else {
+        cpu->status &= (uint8_t)~FLAG_N;
+    }
+
+    if(result == 0x40) {
+        cpu->status |= (uint8_t)FLAG_V;
+    } else {
+        cpu->status &= (uint8_t)~FLAG_V;
+    }
+    return 0;
+}
+
+uint8_t in_ADC(cpu6502_t *cpu) {
+    uint8_t value = cpu_read(cpu, cpu->addr_abs);
+    uint8_t carry_in = (cpu->status & FLAG_C) ? 1 : 0;
+    uint16_t sum = (uint16_t)cpu->a + value + carry_in;
+    uint8_t result = (uint8_t)sum;
+
+    if(sum > 0xFF) {
+        cpu->status |= FLAG_C;
+    } else {
+        cpu->status &= (uint8_t)~FLAG_C;
+    }
+
+    if((~(cpu->a ^ value) & (cpu->a ^ result)) & 0x80) {
+        cpu->status |= FLAG_V;
+    } else {
+        cpu->status &= (uint8_t)~FLAG_V;
+    }
+
+    cpu->a = result;
+    cpu_set_zn(cpu, cpu->a);
+    return cpu->page_crossed ? 1 : 0;
+}
+
+uint8_t in_SBC(cpu6502_t *cpu) {
+    uint8_t  value  = (uint8_t)(cpu_read(cpu, cpu->addr_abs) ^ 0xFF);
+    uint8_t  carry_in = (cpu->status & FLAG_C) ? 1 : 0;
+    uint16_t sum    = (uint16_t)cpu->a + value + carry_in;
+    uint8_t  result = (uint8_t)sum;
+
+    if (sum > 0xFF) {
+        cpu->status |= FLAG_C;
+    } else {
+        cpu->status &= (uint8_t)~FLAG_C;
+    }
+
+    if ((~(cpu->a ^ value) & (cpu->a ^ result)) & 0x80) {
+        cpu->status |= FLAG_V;
+    }
+    else {
+        cpu->status &= (uint8_t)~FLAG_V;
+    }
+
+    cpu->a = result;
+    cpu_set_zn(cpu, cpu->a);
+    return cpu->page_crossed ? 1 : 0;
+
+}
+
+static void do_compare(cpu6502_t *cpu, uint8_t reg, uint8_t value) {
+    uint8_t result = (uint8_t)(reg - value);
+
+    if (reg >= value) {
+        cpu->status |= FLAG_C;
+    } else {
+        cpu->status &= (uint8_t)~FLAG_C;
+    }
+
+    cpu_set_zn(cpu, result);
+}
+
+uint8_t in_CMP(cpu6502_t *cpu) {
+    do_compare(cpu, cpu->a, cpu_read(cpu, cpu->addr_abs));
+    return 0;
+}
+
+uint8_t in_CPX(cpu6502_t *cpu) {
+    do_compare(cpu, cpu->x, cpu_read(cpu, cpu->addr_abs));
+    return 0;
+}
+
+uint8_t in_CPY(cpu6502_t *cpu) {
+    do_compare(cpu, cpu->y, cpu_read(cpu, cpu->addr_abs));
+    return 0;
+}
+
+// Increments / decrements
+uint8_t in_INC(cpu6502_t *cpu) {
+    uint8_t value = (uint8_t)(cpu_read(cpu, cpu->addr_abs) + 1);
+    cpu_write(cpu, cpu->addr_abs, value);
+    cpu_set_zn(cpu, value);
+
+    return 0;
+}
+
+uint8_t in_INX(cpu6502_t *cpu) {
+    cpu->x++;
+    cpu_set_zn(cpu, cpu->x);
+    return 0;
+}
+
+uint8_t in_INY(cpu6502_t *cpu) {
+    cpu->y++;
+    cpu_set_zn(cpu, cpu->y);
+    return 0;
+}
+
+uint8_t in_DEC(cpu6502_t *cpu) {
+    uint8_t value = (uint8_t)(cpu_read(cpu, cpu->addr_abs) - 1);
+    cpu_write(cpu, cpu->addr_abs, value);
+    cpu_set_zn(cpu, value);
+
+    return 0;
+}
+
+uint8_t in_DEX(cpu6502_t *cpu) {
+    cpu->x--;
+    cpu_set_zn(cpu, cpu->x);
+    return 0;
+}
+
+uint8_t in_DEY(cpu6502_t *cpu) {
+    cpu->y--;
+    cpu_set_zn(cpu, cpu->y);
+    return 0;
+}
+
+// Shifts / rotates
+uint8_t in_ASL(cpu6502_t *cpu) {
+    uint8_t value = cpu->use_accumulator ? cpu->a : cpu_read(cpu, cpu->addr_abs);
+
+    if (value & 0x80) {
+        cpu->status |= FLAG_C;
+    } else {
+        cpu->status &= (uint8_t)~FLAG_C;
+    }
+
+    uint8_t result = (uint8_t)(value << 1);
+
+    if (cpu->use_accumulator) {
+        cpu->a = result;
+    } else {
+        cpu_write(cpu, cpu->addr_abs, result);
+    }
+
+    cpu_set_zn(cpu, result);
+    return 0;
+}
+
+uint8_t in_LSR(cpu6502_t *cpu) {
+    uint8_t value = cpu->use_accumulator ? cpu->a : cpu_read(cpu, cpu->addr_abs);
+
+    if (value & 0x01) {
+        cpu->status |= FLAG_C;
+    } else {
+        cpu->status &= (uint8_t)~FLAG_C;
+    }
+
+    uint8_t result = (uint8_t)(value >> 1);
+
+    if (cpu->use_accumulator) {
+        cpu->a = result;
+    } else {
+        cpu_write(cpu, cpu->addr_abs, result);
+    }
+
+    cpu_set_zn(cpu, result);
+
+    return 0;
+}
+
+uint8_t in_ROL(cpu6502_t *cpu) {
+    uint8_t value = cpu->use_accumulator ? cpu->a : cpu_read(cpu, cpu->addr_abs);
+    uint8_t carry_in = (cpu->status & FLAG_C) ? 1 : 0;
+
+    if (value & 0x80) {
+        cpu->status |= FLAG_C;
+    } else {
+        cpu->status &= (uint8_t)~FLAG_C;
+    }
+
+    uint8_t result = (uint8_t)((value << 1) | carry_in);
+
+    if (cpu->use_accumulator) {
+        cpu->a = result;
+    } else {
+        cpu_write(cpu, cpu->addr_abs, result);
+    }
+
+    cpu_set_zn(cpu, result);
+
+    return 0;
+}
+
+uint8_t in_ROR(cpu6502_t *cpu) {
+    uint8_t value = cpu->use_accumulator ? cpu->a : cpu_read(cpu, cpu->addr_abs);
+    uint8_t carry_in = (cpu->status & FLAG_C) ? 0x80 : 0;
+
+    if (value & 0x01) {
+        cpu->status |= FLAG_C;
+    } else {
+        cpu->status &= (uint8_t)~FLAG_C;
+    }
+
+    uint8_t result = (uint8_t)((value >> 1) | carry_in);
+
+    if (cpu->use_accumulator) {
+        cpu->a = result;
+    } else {
+        cpu_write(cpu, cpu->addr_abs, result);
+    }
+
+    cpu_set_zn(cpu, result);
+
+    return 0;
+}
+
+// Jumps / calls
+uint8_t in_JMP(cpu6502_t *cpu) {
+    cpu->pc = cpu->addr_abs;
+    return 0;
+}
+
+uint8_t in_JSR(cpu6502_t *cpu) {
+    cpu_push16(cpu, (uint16_t)(cpu->pc - 1));
+    cpu->pc = cpu->addr_abs;
+    return 0;
+}
+
+uint8_t in_RTS(cpu6502_t *cpu) {
+    cpu->pc = (uint16_t)(cpu_pop16(cpu) + 1);
+    return 0;
+}
+
+uint8_t in_RTI(cpu6502_t *cpu) {
+    cpu->status = (uint8_t)((cpu_pop(cpu) & (uint8_t)~FLAG_B) | FLAG_U);
+    cpu->pc = cpu_pop16(cpu);
+    return 0;
+}
+
+static uint8_t do_branch(cpu6502_t *cpu, bool condition) {
+    if(!condition) {
+        return 0;
+    }
+    int8_t offset = (int8_t)cpu->addr_rel;
+
+    uint16_t old_pc = cpu->pc;
+    uint16_t new_pc = (uint16_t)(old_pc + offset);
+    cpu->pc = new_pc;
+    return ((new_pc & 0xFF00) != (old_pc & 0xFF00)) ? 2 : 1;
+}
+
+// Branches
+uint8_t in_BCC(cpu6502_t *cpu) {
+    return do_branch(cpu, !(cpu->status & FLAG_C));
+}
+
+uint8_t in_BCS(cpu6502_t *cpu) {
+    return do_branch(cpu, (cpu->status & FLAG_C) != 0);
+}
+
+uint8_t in_BEQ(cpu6502_t *cpu) {
+    return do_branch(cpu, (cpu->status & FLAG_Z) != 0);
+}
+
+uint8_t in_BNE(cpu6502_t *cpu) {
+    return do_branch(cpu, !(cpu->status & FLAG_Z));
+}
+
+uint8_t in_BMI(cpu6502_t *cpu) {
+    return do_branch(cpu, (cpu->status & FLAG_N) != 0);
+}
+
+uint8_t in_BPL(cpu6502_t *cpu) {
+    return do_branch(cpu, !(cpu->status & FLAG_N));
+}
+
+uint8_t in_BVC(cpu6502_t *cpu) {
+    return do_branch(cpu, !(cpu->status & FLAG_V));
+}
+
+uint8_t in_BVS(cpu6502_t *cpu) {
+    return do_branch(cpu, (cpu->status & FLAG_V) != 0);
+}
+
+// Status flag changes
+uint8_t in_CLC(cpu6502_t *cpu) {
+    cpu->status &= (uint8_t)~FLAG_C;
+    return 0;
+}
+
+uint8_t in_SEC(cpu6502_t *cpu) {
+    cpu->status |=  FLAG_C;
+    return 0;
+}
+
+uint8_t in_CLD(cpu6502_t *cpu) {
+    cpu->status &= (uint8_t)~FLAG_D;
+    return 0;
+}
+
+uint8_t in_SED(cpu6502_t *cpu) {
+    cpu->status |=  FLAG_D;
+    return 0;
+}
+
+uint8_t in_CLI(cpu6502_t *cpu) {
+    cpu->status &= (uint8_t)~FLAG_I;
+    return 0;
+}
+
+uint8_t in_SEI(cpu6502_t *cpu) {
+    cpu->status |=  FLAG_I;
+    return 0;
+}
+
+uint8_t in_CLV(cpu6502_t *cpu) {
+    cpu->status &= (uint8_t)~FLAG_V;
+    return 0;
+}
+
 uint8_t in_NOP(cpu6502_t *cpu) {
     (void)cpu;
     return 0;
 }
-
 
 uint8_t in_BRK(cpu6502_t *cpu) {
     /* A full BRK instruction pushes the Program Counter by 2 and

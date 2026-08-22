@@ -23,9 +23,11 @@ uint32_t cpu_step(cpu6502_t *cpu) {
     uint8_t mmac = op->mode(cpu);
     uint8_t imac = op->instr(cpu);
     uint32_t cycles = op->cycles;
+
     if(mmac && imac && cpu->page_crossed) {
         cycles++;
     }
+
     return cycles;
 }
 

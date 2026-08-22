@@ -40,6 +40,7 @@ typedef struct {
     uint16_t addr_abs;
     uint8_t addr_rel;
     bool page_crossed;
+    bool use_accumulator;
 
     // Set by BRK (and later, illegal-opcode handing) thus stopping the CPU.
     bool halted;
@@ -70,6 +71,28 @@ static inline void cpu_set_zn(cpu6502_t *cpu, uint8_t value) {
     } else {
         cpu->status &= ~FLAG_N;
     }
+}
+
+
+static inline void cpu_push(cpu6502_t *cpu, uint8_t value) {
+    cpu_write(cpu, (uint16_t)(0x100 + cpu->sp), value);
+    cpu->sp--;
+}
+
+static inline uint8_t cpu_pop(cpu6502_t *cpu) {
+    cpu->sp++;
+    return cpu_read(cpu, (uint16_t)(0x100 + cpu->sp));
+}
+
+static inline void cpu_push16(cpu6502_t *cpu, uint16_t value) {
+    cpu_push(cpu, (uint8_t)((value >> 8) & 0xFF)); // HI
+    cpu_push(cpu, (uint8_t)(value & 0xFF)); // LO
+}
+
+static inline uint16_t cpu_pop16(cpu6502_t *cpu) {
+    uint8_t lo = cpu_pop(cpu);
+    uint8_t hi = cpu_pop(cpu);
+    return (uint16_t)((hi << 8) | lo);
 }
 
 #endif
